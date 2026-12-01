@@ -117,6 +117,9 @@ function initGame() {
         const savedSettings = localStorage.getItem('blueBlazeChessSettings');
         if (savedSettings) {
             const parsed = JSON.parse(savedSettings);
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                throw new Error('Saved settings have an invalid format.');
+            }
             const validRange = (value, fallback, min, max) =>
                 Number.isFinite(Number(value))
                     ? Math.min(max, Math.max(min, Number(value)))
@@ -555,12 +558,13 @@ function initGame() {
         if (game.game_over() || game.turn() !== 'b') return;
 
         if (!stockfish || engineFailed) {
-            aiThinking = false;
-            aiStatus.textContent = 'AI UNAVAILABLE';
+            aiThinking = true;
+            aiStatus.textContent = 'AI UNAVAILABLE — START A NEW GAME';
             return;
         }
 
         if (!engineReady || engineBusy) {
+            aiThinking = true;
             pendingAiMove = true;
             aiStatus.textContent = engineBusy ? 'AI RESTARTING...' : 'INITIALIZING AI';
             return;
