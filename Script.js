@@ -34,12 +34,16 @@ function initGame() {
     const game = new Chess();
     let selectedSquare = null;
     let moveHistory = [];
+    let positionFens = [game.fen()];
+    let reviewPly = null;
     let aiThinking = false;
     let promotionMove = null;
     
     // DOM elements
     const chessBoard = document.getElementById('chessBoard');
     const moveList = document.getElementById('moveList');
+    const livePositionBtn = document.getElementById('livePositionBtn');
+    const moveHistoryHint = document.getElementById('moveHistoryHint');
     const playerStatus = document.getElementById('playerStatus');
     const aiStatus = document.getElementById('aiStatus');
     const newGameBtn = document.getElementById('newGameBtn');
@@ -192,6 +196,8 @@ function initGame() {
     
     // Update the board based on current game state
     function updateBoard() {
+        const displayGame = reviewPly === null ? game : new Chess(positionFens[reviewPly]);
+
         // Clear all pieces and highlights
         document.querySelectorAll('.square').forEach(square => {
             square.querySelectorAll('.piece').forEach(piece => piece.remove());
@@ -199,8 +205,9 @@ function initGame() {
         });
         
         // Highlight last move if available
-        if (moveHistory.length > 0) {
-            const lastMove = moveHistory[moveHistory.length - 1];
+        const visiblePly = reviewPly === null ? moveHistory.length : reviewPly;
+        if (visiblePly > 0) {
+            const lastMove = moveHistory[visiblePly - 1];
             const fromSquare = document.querySelector(`[data-square="${lastMove.from}"]`);
             const toSquare = document.querySelector(`[data-square="${lastMove.to}"]`);
             
@@ -209,17 +216,17 @@ function initGame() {
         }
         
         // Highlight king in check
-        const kingSquare = game.turn() === 'w' ? game.board().flat().find(sq => sq && sq.type === 'k' && sq.color === 'w') 
-                                               : game.board().flat().find(sq => sq && sq.type === 'k' && sq.color === 'b');
+        const kingSquare = displayGame.turn() === 'w' ? displayGame.board().flat().find(sq => sq && sq.type === 'k' && sq.color === 'w') 
+                                                       : displayGame.board().flat().find(sq => sq && sq.type === 'k' && sq.color === 'b');
         
         if (kingSquare) {
-            const kingPos = game.board().flat().indexOf(kingSquare);
+            const kingPos = displayGame.board().flat().indexOf(kingSquare);
             const row = Math.floor(kingPos / 8);
             const col = kingPos % 8;
             const squareNotation = `${String.fromCharCode(97 + col)}${8 - row}`;
             const squareElement = document.querySelector(`[data-square="${squareNotation}"]`);
             
-            if (squareElement && game.in_check()) {
+            if (squareElement && displayGame.in_check()) {
                 squareElement.classList.add('check');
             }
         }
@@ -227,14 +234,14 @@ function initGame() {
         // Place pieces on the board
         for (let i = 0; i < 8; i++) {
             for (let j = 0; j < 8; j++) {
-                const piece = game.board()[i][j];
+                const piece = displayGame.board()[i][j];
                 const square = document.querySelector(`[data-square="${String.fromCharCode(97 + j)}${8 - i}"]`);
                 
                 if (piece) {
                     const pieceElement = document.createElement('div');
                     pieceElement.className = `piece ${piece.color === 'w' ? 'white' : 'black'}`;
                     pieceElement.dataset.piece = `${piece.color}${piece.type}`;
-                    pieceElement.draggable = piece.color === game.turn();
+                    pieceElement.draggable = reviewPly === null && piece.color === displayGame.turn();
                     
                     // Set piece SVG based on type and color
                     pieceElement.innerHTML = getPieceSVG(piece.type, piece.color);
@@ -249,6 +256,10 @@ function initGame() {
         
         // Update status
         updateGameStatus();
+        livePositionBtn.hidden = reviewPly === null;
+        moveHistoryHint.textContent = reviewPly === null
+            ? 'Select a move to review the position'
+            : `Reviewing position after ${reviewPly} ${reviewPly === 1 ? 'move' : 'moves'}`;
     }
     
     // Get SVG for a piece
@@ -326,7 +337,7 @@ function initGame() {
     
     // Handle square click
     function handleSquareClick(square) {
-        if (aiThinking || game.game_over()) return;
+        if (reviewPly !== null || aiThinking || game.game_over()) return;
         
         const squareNotation = square.dataset.square;
         const piece = game.get(squareNotation);
@@ -406,6 +417,7 @@ function initGame() {
     
     // Try to make a move
     function tryMove(move) {
+        if (reviewPly !== null) return;
         const movingPiece = game.get(move.from);
         const reachesPromotionRank = movingPiece &&
             movingPiece.type === 'p' &&
@@ -438,6 +450,7 @@ function initGame() {
                 promotion: legalMove.promotion,
                 san: legalMove.san
             });
+            positionFens.push(game.fen());
             
             updateMoveHistory();
             updateBoard();
@@ -460,7 +473,7 @@ function initGame() {
     
     // Handle drag start
     function handleDragStart(e, pieceElement) {
-        if (aiThinking || game.game_over()) {
+        if (reviewPly !== null || aiThinking || game.game_over()) {
             e.preventDefault();
             return;
         }
@@ -484,7 +497,7 @@ function initGame() {
     function handleDrop(e, square) {
         e.preventDefault();
         
-        if (aiThinking || game.game_over()) return;
+        if (reviewPly !== null || aiThinking || game.game_over()) return;
         
         const fromSquare = e.dataTransfer.getData('text/plain');
         const toSquare = square.dataset.square;
@@ -519,15 +532,23 @@ function initGame() {
             moveNumber.className = 'move-number';
             moveNumber.textContent = `${i / 2 + 1}.`;
             
-            const moveWhite = document.createElement('span');
-            moveWhite.className = 'move-white';
+            const moveWhite = document.createElement('button');
+            moveWhite.type = 'button';
+            moveWhite.className = `move-white move-review-button${reviewPly === i + 1 ? ' is-active' : ''}`;
             moveWhite.textContent = moveToNotation(moveHistory[i]);
+            moveWhite.setAttribute('aria-label', `Review move ${i + 1}: ${moveWhite.textContent}`);
+            moveWhite.setAttribute('aria-pressed', String(reviewPly === i + 1));
+            moveWhite.addEventListener('click', () => reviewPosition(i + 1));
             
-            let moveBlack = '';
+            let moveBlack = null;
             if (i + 1 < moveHistory.length) {
-                moveBlack = document.createElement('span');
-                moveBlack.className = 'move-black';
+                moveBlack = document.createElement('button');
+                moveBlack.type = 'button';
+                moveBlack.className = `move-black move-review-button${reviewPly === i + 2 ? ' is-active' : ''}`;
                 moveBlack.textContent = moveToNotation(moveHistory[i + 1]);
+                moveBlack.setAttribute('aria-label', `Review move ${i + 2}: ${moveBlack.textContent}`);
+                moveBlack.setAttribute('aria-pressed', String(reviewPly === i + 2));
+                moveBlack.addEventListener('click', () => reviewPosition(i + 2));
             }
             
             moveItem.appendChild(moveNumber);
@@ -537,10 +558,26 @@ function initGame() {
             moveList.appendChild(moveItem);
         }
         
-        // Scroll to bottom
-        moveList.scrollTop = moveList.scrollHeight;
+        // Keep the newest move visible during live play, but preserve the selected move during review.
+        if (reviewPly === null) moveList.scrollTop = moveList.scrollHeight;
     }
-    
+
+    function reviewPosition(ply) {
+        if (aiThinking || !Number.isInteger(ply) || ply < 1 || ply > moveHistory.length) return;
+        reviewPly = ply;
+        clearSelection();
+        updateBoard();
+        updateMoveHistory();
+        playerStatus.textContent = `REVIEWING MOVE ${ply}`;
+        aiStatus.textContent = 'GAME HISTORY';
+    }
+
+    function returnToLivePosition() {
+        reviewPly = null;
+        updateBoard();
+        updateMoveHistory();
+    }
+
     // Convert move to notation
     function moveToNotation(move) {
         // Store SAN at move time so old check, mate and disambiguation markers stay correct.
@@ -549,6 +586,11 @@ function initGame() {
 
     // Update game status display
     function updateGameStatus() {
+        if (reviewPly !== null) {
+            playerStatus.textContent = `REVIEWING MOVE ${reviewPly}`;
+            aiStatus.textContent = 'GAME HISTORY';
+            return;
+        }
         if (game.game_over()) {
             if (game.in_checkmate()) {
                 playerStatus.textContent = game.turn() === 'w' ? 'DEFEATED' : 'VICTORIOUS';
@@ -873,6 +915,8 @@ function initGame() {
 
         game.reset();
         moveHistory = [];
+        positionFens = [game.fen()];
+        reviewPly = null;
         selectedSquare = null;
         aiThinking = false;
         
@@ -899,6 +943,7 @@ function initGame() {
     // Undo last move
     function undoMove() {
         if (aiThinking || moveHistory.length === 0) return;
+        reviewPly = null;
         
         // Need to undo both player and AI moves
         const movesToUndo = game.turn() === 'w' ? 2 : 1;
@@ -906,6 +951,7 @@ function initGame() {
         for (let i = 0; i < movesToUndo && moveHistory.length > 0; i++) {
             game.undo();
             moveHistory.pop();
+            positionFens.pop();
         }
         
         updateBoard();
@@ -980,6 +1026,19 @@ function initGame() {
     }
     
     // Event listeners
+    livePositionBtn.addEventListener('click', returnToLivePosition);
+    document.addEventListener('keydown', (event) => {
+        if (reviewPly === null || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+        if (event.key === 'ArrowLeft' && reviewPly > 1) {
+            event.preventDefault();
+            reviewPosition(reviewPly - 1);
+        } else if (event.key === 'ArrowRight' && reviewPly < moveHistory.length) {
+            event.preventDefault();
+            reviewPosition(reviewPly + 1);
+        } else if (event.key === 'Escape') {
+            returnToLivePosition();
+        }
+    });
     newGameBtn.addEventListener('click', newGame);
     undoBtn.addEventListener('click', undoMove);
     settingsBtn.addEventListener('click', showSettings);
