@@ -662,7 +662,6 @@ function initGame() {
         const completedFen = searchFen;
         const completedGeneration = searchGeneration;
         const bestMove = message.split(/\s+/)[1];
-        aiThinking = false;
         engineBusy = false;
         searchFen = null;
 
@@ -671,6 +670,7 @@ function initGame() {
         }
 
         if (!bestMove || bestMove === '(none)') {
+            aiThinking = false;
             updateGameStatus();
             return;
         }
@@ -689,6 +689,7 @@ function initGame() {
                 return;
             }
             tryMove(move);
+            aiThinking = false;
         }, 250);
     }
     
