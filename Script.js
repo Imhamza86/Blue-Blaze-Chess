@@ -587,9 +587,9 @@ function initGame() {
 
             searchTimeout = setTimeout(() => {
                 if (!aiThinking || searchGeneration !== gameGeneration) return;
-                aiThinking = false;
+                aiThinking = true;
                 ignoreNextBestMove = true;
-                aiStatus.textContent = 'AI TIMED OUT';
+                aiStatus.textContent = 'AI TIMED OUT — START A NEW GAME';
                 try {
                     stockfish.postMessage('stop');
                 } catch (error) {
@@ -608,7 +608,7 @@ function initGame() {
         engineFailed = true;
         engineReady = false;
         engineBusy = false;
-        aiThinking = false;
+        aiThinking = true;
         pendingAiMove = false;
         if (engineReadyTimeout) clearTimeout(engineReadyTimeout);
         if (searchTimeout) clearTimeout(searchTimeout);
