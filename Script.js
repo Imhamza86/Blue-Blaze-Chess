@@ -810,4 +810,4 @@ function initGame() {
     // Initialize the game
     initBoard();
     newGame();
-});
+}
