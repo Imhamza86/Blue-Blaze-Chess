@@ -914,7 +914,7 @@ function initGame() {
     
     // Export the current game in portable PGN notation.
     async function exportGamePgn() {
-        const pgn = game.pgn({ max_width: 80, newline: '\\n' });
+        const pgn = game.pgn({ max_width: 80, newline: '\n' });
         if (!pgn.trim()) {
             actionFeedback.textContent = 'Play at least one move before exporting a game.';
             return;
