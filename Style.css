@@ -1143,3 +1143,25 @@ body {
         flex-direction: column;
     }
 }
+
+
+/* Release 0.3 — action feedback and four-control toolbar */
+.action-feedback {
+    min-height: 1.2em;
+    margin: 7px 0 0;
+    color: #9fb8dc;
+    font-size: 0.72rem;
+    line-height: 1.45;
+    text-align: right;
+}
+
+@media (max-width: 640px) {
+    .game-controls {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+    .action-feedback {
+        margin-top: 2px;
+        text-align: center;
+        font-size: 0.68rem;
+    }
+}
