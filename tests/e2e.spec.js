@@ -33,8 +33,9 @@ async function preparePage(page) {
   await expect(page.locator('#chessBoard .piece')).toHaveCount(32);
 }
 
-test('loads a complete chessboard and initial position', async ({ page }) => {
+test('loads a complete chessboard and initial position', async ({ page }, testInfo) => {
   await preparePage(page);
+  await page.screenshot({ path: testInfo.outputPath('initial-board.png'), fullPage: true });
   await expect(page.locator('#playerStatus')).toContainText('YOUR TURN');
   await expect(page.locator('[data-square="e2"] .piece')).toHaveAttribute('data-piece', 'wp');
   await expect(page.locator('[data-square="e7"] .piece')).toHaveAttribute('data-piece', 'bp');
@@ -94,4 +95,17 @@ test('mobile board fits the viewport without horizontal overflow', async ({ page
   expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport);
   expect(dimensions.board).toBeGreaterThan(300);
   expect(dimensions.board).toBeLessThanOrEqual(dimensions.viewport);
+});
+
+
+test('copies a portable PGN after a completed turn', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await preparePage(page);
+  await page.locator('[data-square="e2"]').click();
+  await page.locator('[data-square="e4"]').click();
+  await expect(page.locator('[data-square="e5"] [data-piece="bp"]')).toBeVisible();
+  await page.getByRole('button', { name: 'COPY PGN' }).click();
+  await expect(page.locator('#actionFeedback')).toContainText('PGN copied');
+  const pgn = await page.evaluate(() => navigator.clipboard.readText());
+  expect(pgn).toContain('1. e4 e5');
 });
