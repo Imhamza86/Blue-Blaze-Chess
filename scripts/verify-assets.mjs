@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const htmlPath = resolve("Index.html");
+const htmlPath = resolve("index.html");
 if (!existsSync(htmlPath)) {
-  console.error("Missing Index.html at repository root.");
+  console.error("Missing index.html at repository root.");
   process.exit(1);
 }
 
