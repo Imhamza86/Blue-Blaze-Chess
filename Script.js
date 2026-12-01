@@ -1,32 +1,26 @@
 document.addEventListener('DOMContentLoaded', () => {
-    // Simulate loading
     const loadingScreen = document.getElementById('loadingScreen');
     const loadingProgress = document.querySelector('.loading-progress');
     const gameContainer = document.getElementById('gameContainer');
-    
-    // Show loading screen immediately
-    loadingScreen.style.display = 'flex';
-    
-    let progress = 0;
-    const loadingInterval = setInterval(() => {
-        progress += Math.random() * 10;
-        if (progress >= 100) {
-            progress = 100;
-            clearInterval(loadingInterval);
-            setTimeout(() => {
-                loadingScreen.style.opacity = '0';
-                setTimeout(() => {
-                    loadingScreen.style.display = 'none';
-                    gameContainer.style.display = 'block';
-                    setTimeout(() => {
-                        gameContainer.style.opacity = '1';
-                        initGame();
-                    }, 100);
-                }, 1000);
-            }, 500);
-        }
-        loadingProgress.style.width = `${progress}%`;
-    }, 200);
+
+    // Initialize the real game immediately. A fake progress animation used to
+    // delay the first playable frame by several seconds without loading anything.
+    loadingProgress.style.width = '100%';
+    gameContainer.style.display = 'block';
+
+    try {
+        initGame();
+        requestAnimationFrame(() => {
+            gameContainer.style.opacity = '1';
+            loadingScreen.style.opacity = '0';
+        });
+        setTimeout(() => {
+            loadingScreen.style.display = 'none';
+        }, 250);
+    } catch (error) {
+        console.error('Blue Blaze Chess could not initialize:', error);
+        loadingScreen.querySelector('p').textContent = 'Unable to start the game. Please refresh and try again.';
+    }
 });
 
 function initGame() {
