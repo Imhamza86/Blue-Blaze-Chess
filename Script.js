@@ -145,14 +145,35 @@ function initGame() {
         // Clear the board
         chessBoard.innerHTML = '';
         
-        // Create 8x8 board
+        // Create an accessible 8x8 board with persistent coordinate labels.
+        chessBoard.setAttribute('role', 'grid');
+        chessBoard.setAttribute('aria-label', 'Chessboard');
         for (let i = 0; i < 8; i++) {
             for (let j = 0; j < 8; j++) {
                 const square = document.createElement('div');
+                const file = String.fromCharCode(97 + j);
+                const rank = String(8 - i);
                 square.className = `square ${(i + j) % 2 === 0 ? 'light' : 'dark'}`;
                 square.dataset.row = i;
                 square.dataset.col = j;
-                square.dataset.square = `${String.fromCharCode(97 + j)}${8 - i}`;
+                square.dataset.square = `${file}${rank}`;
+                square.setAttribute('role', 'gridcell');
+                square.setAttribute('aria-label', `${file}${rank} square`);
+
+                if (i === 7) {
+                    const fileLabel = document.createElement('span');
+                    fileLabel.className = 'square-coordinate square-coordinate-file';
+                    fileLabel.textContent = file;
+                    fileLabel.setAttribute('aria-hidden', 'true');
+                    square.appendChild(fileLabel);
+                }
+                if (j === 0) {
+                    const rankLabel = document.createElement('span');
+                    rankLabel.className = 'square-coordinate square-coordinate-rank';
+                    rankLabel.textContent = rank;
+                    rankLabel.setAttribute('aria-hidden', 'true');
+                    square.appendChild(rankLabel);
+                }
                 
                 square.addEventListener('click', () => handleSquareClick(square));
                 
@@ -171,7 +192,7 @@ function initGame() {
     function updateBoard() {
         // Clear all pieces and highlights
         document.querySelectorAll('.square').forEach(square => {
-            square.innerHTML = '';
+            square.querySelectorAll('.piece').forEach(piece => piece.remove());
             square.classList.remove('highlight', 'selected', 'last-move', 'check');
         });
         
