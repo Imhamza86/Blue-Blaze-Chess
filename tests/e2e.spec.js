@@ -5,7 +5,9 @@ const path = require('node:path');
 const chessSource = fs.readFileSync(require.resolve('chess.js'), 'utf8');
 
 async function preparePage(page) {
-  await page.route('https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.js', route =>
+  page.on('pageerror', error => console.log('BROWSER_PAGE_ERROR:', error.message));
+  page.on('console', message => { if (message.type() === 'error') console.log('BROWSER_CONSOLE_ERROR:', message.text()); });
+  await page.route('**/chess.js*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: chessSource })
   );
   await page.addInitScript(() => {
@@ -26,7 +28,8 @@ async function preparePage(page) {
     HTMLMediaElement.prototype.pause = function () {};
   });
   await page.goto('/');
-  await expect(page.locator('#chessBoard .square')).toHaveCount(64);
+  await expect.poll(() => page.evaluate(() => typeof window.Chess)).toBe('function');
+  await expect(page.locator('#chessBoard .square')).toHaveCount(64, { timeout: 15000 });
   await expect(page.locator('#chessBoard .piece')).toHaveCount(32);
 }
 
