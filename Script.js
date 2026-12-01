@@ -288,8 +288,7 @@ function initGame() {
             // Try to make a move
             const move = {
                 from: selectedSquare,
-                to: squareNotation,
-                promotion: 'q' // Default to queen, will be changed if needed
+                to: squareNotation
             };
             
             tryMove(move);
@@ -347,6 +346,18 @@ function initGame() {
     
     // Try to make a move
     function tryMove(move) {
+        const movingPiece = game.get(move.from);
+        const reachesPromotionRank = movingPiece &&
+            movingPiece.type === 'p' &&
+            ((movingPiece.color === 'w' && move.to[1] === '8') ||
+             (movingPiece.color === 'b' && move.to[1] === '1'));
+
+        if (reachesPromotionRank && !move.promotion) {
+            promotionMove = { from: move.from, to: move.to };
+            showPromotionModal();
+            return;
+        }
+
         const legalMove = game.move(move);
         
         if (legalMove) {
@@ -363,7 +374,9 @@ function initGame() {
                 to: legalMove.to,
                 piece: legalMove.piece,
                 captured: legalMove.captured,
-                flags: legalMove.flags
+                flags: legalMove.flags,
+                promotion: legalMove.promotion,
+                san: legalMove.san
             });
             
             updateMoveHistory();
@@ -372,13 +385,6 @@ function initGame() {
             // Check for game over
             if (game.game_over()) {
                 handleGameOver();
-                return;
-            }
-            
-            // If pawn promotion is needed
-            if (legalMove.flags.includes('p') && !legalMove.promotion) {
-                promotionMove = legalMove;
-                showPromotionModal();
                 return;
             }
             
@@ -435,8 +441,7 @@ function initGame() {
         
         const move = {
             from: fromSquare,
-            to: toSquare,
-            promotion: 'q' // Default to queen
+            to: toSquare
         };
         
         tryMove(move);
@@ -478,43 +483,10 @@ function initGame() {
     
     // Convert move to notation
     function moveToNotation(move) {
-        if (move.flags.includes('k')) {
-            return move.to === 'g1' || move.to === 'g8' ? 'O-O' : 'O-O-O';
-        }
-        
-        let notation = '';
-        
-        // Piece type (except pawn)
-        if (move.piece !== 'p') {
-            notation += move.piece.toUpperCase();
-        }
-        
-        // Capture
-        if (move.captured) {
-            if (move.piece === 'p') {
-                notation += move.from[0]; // File of pawn
-            }
-            notation += 'x';
-        }
-        
-        // Destination
-        notation += move.to;
-        
-        // Promotion
-        if (move.flags.includes('p')) {
-            notation += '=' + (move.promotion?.toUpperCase() || 'Q');
-        }
-        
-        // Check/checkmate
-        if (game.in_checkmate()) {
-            notation += '#';
-        } else if (game.in_check()) {
-            notation += '+';
-        }
-        
-        return notation;
+        // Store SAN at move time so old check, mate and disambiguation markers stay correct.
+        return move.san || '';
     }
-    
+
     // Update game status display
     function updateGameStatus() {
         if (game.game_over()) {
