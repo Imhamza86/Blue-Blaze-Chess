@@ -31,6 +31,7 @@ async function preparePage(page) {
   await expect.poll(() => page.evaluate(() => typeof window.Chess)).toBe('function');
   await expect(page.locator('#chessBoard .square')).toHaveCount(64, { timeout: 15000 });
   await expect(page.locator('#chessBoard .piece')).toHaveCount(32);
+  await expect(page.locator('#loadingScreen')).toBeHidden();
 }
 
 test('loads a complete chessboard and initial position', async ({ page }, testInfo) => {
