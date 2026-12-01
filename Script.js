@@ -68,24 +68,42 @@ function initGame() {
     const defeatSound = document.getElementById('defeatSound');
     const backgroundMusic = document.getElementById('backgroundMusic');
     
-    let stockfish;
+    let stockfish = null;
+    let engineReady = false;
+    let engineFailed = false;
+    let engineBusy = false;
+    let ignoreNextBestMove = false;
+    let pendingAiMove = false;
+    let searchFen = null;
+    let searchGeneration = 0;
+    let gameGeneration = 0;
+    let searchTimeout = null;
+    let engineReadyTimeout = null;
+    let workerBlobUrl = null;
 
-   // In your initGame function, replace the worker initialization with:
-   if (typeof Worker !== 'undefined') {
-       // Create a blob URL for the Stockfish worker
-       const stockfishCode = `
-           importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');
-           self.postMessage('ready');
-       `;
-       const blob = new Blob([stockfishCode], { type: 'application/javascript' });
-       const blobUrl = URL.createObjectURL(blob);
-       stockfish = new Worker(blobUrl);
-       
-       stockfish.addEventListener('message', handleStockfishMessage);
-   } else {
-       console.error('Web Workers not supported in your browser');
-       aiStatus.textContent = 'AI NOT SUPPORTED';
-   }
+    // Start Stockfish with a real UCI readiness handshake. The worker's
+    // script-load event is not proof that the engine itself is ready.
+    if (typeof Worker !== 'undefined') {
+        try {
+            const stockfishCode = `
+                importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');
+            `;
+            const blob = new Blob([stockfishCode], { type: 'application/javascript' });
+            workerBlobUrl = URL.createObjectURL(blob);
+            stockfish = new Worker(workerBlobUrl);
+            stockfish.addEventListener('message', handleStockfishMessage);
+            stockfish.addEventListener('error', handleStockfishError);
+            stockfish.postMessage('uci');
+            engineReadyTimeout = setTimeout(() => {
+                if (!engineReady) handleStockfishError(new Error('Stockfish initialization timed out.'));
+            }, 15000);
+            aiStatus.textContent = 'INITIALIZING AI';
+        } catch (error) {
+            handleStockfishError(error);
+        }
+    } else {
+        handleStockfishError(new Error('Web Workers are not supported in this browser.'));
+    }
     
     // Settings
     let settings = {
@@ -94,14 +112,30 @@ function initGame() {
         animationSpeed: 3
     };
     
-    // Load settings from localStorage
-    if (localStorage.getItem('blueBlazeChessSettings')) {
-        settings = JSON.parse(localStorage.getItem('blueBlazeChessSettings'));
-        soundVolume.value = settings.soundVolume;
-        musicVolume.value = settings.musicVolume;
-        animationSpeed.value = settings.animationSpeed;
-        updateAudioVolumes();
+    // Load settings defensively: storage may be unavailable or contain old/corrupt data.
+    try {
+        const savedSettings = localStorage.getItem('blueBlazeChessSettings');
+        if (savedSettings) {
+            const parsed = JSON.parse(savedSettings);
+            const validRange = (value, fallback, min, max) =>
+                Number.isFinite(Number(value))
+                    ? Math.min(max, Math.max(min, Number(value)))
+                    : fallback;
+
+            settings = {
+                soundVolume: validRange(parsed.soundVolume, 70, 0, 100),
+                musicVolume: validRange(parsed.musicVolume, 50, 0, 100),
+                animationSpeed: validRange(parsed.animationSpeed, 3, 1, 5)
+            };
+        }
+    } catch (error) {
+        console.warn('Saved settings could not be loaded; defaults will be used.', error);
     }
+
+    soundVolume.value = settings.soundVolume;
+    musicVolume.value = settings.musicVolume;
+    animationSpeed.value = settings.animationSpeed;
+    updateAudioVolumes();
     
     // Initialize the board
     function initBoard() {
@@ -502,7 +536,7 @@ function initGame() {
         
         if (game.turn() === 'w') {
             playerStatus.textContent = 'YOUR TURN';
-            aiStatus.textContent = 'THINKING...';
+            aiStatus.textContent = engineReady ? 'AWAITING' : 'INITIALIZING AI';
         } else {
             playerStatus.textContent = 'WAITING...';
             aiStatus.textContent = 'AI THINKING';
@@ -516,61 +550,142 @@ function initGame() {
         }
     }
     
-    // Make AI move using Stockfish
+    // Make an AI move only after Stockfish has completed its UCI handshake.
     function makeAIMove() {
-        if (game.game_over()) return;
-        
+        if (game.game_over() || game.turn() !== 'b') return;
+
+        if (!stockfish || engineFailed) {
+            aiThinking = false;
+            aiStatus.textContent = 'AI UNAVAILABLE';
+            return;
+        }
+
+        if (!engineReady || engineBusy) {
+            pendingAiMove = true;
+            aiStatus.textContent = engineBusy ? 'AI RESTARTING...' : 'INITIALIZING AI';
+            return;
+        }
+
+        pendingAiMove = false;
         aiThinking = true;
+        engineBusy = true;
+        searchFen = game.fen();
+        searchGeneration = gameGeneration;
         aiStatus.textContent = 'THINKING...';
-        
-        // Set difficulty level
-        const level = parseInt(aiLevel.value);
-        let depth = 5;
-        
-        switch (level) {
-            case 1: depth = 1; break; // Beginner
-            case 2: depth = 3; break; // Intermediate
-            case 3: depth = 5; break; // Advanced
-            case 4: depth = 8; break; // Expert
-        }
-        
-        // Send position to Stockfish
-        stockfish.postMessage(`position fen ${game.fen()}`);
-        stockfish.postMessage(`go depth ${depth}`);
-    }
-    
-    // Handle Stockfish response
-    function handleStockfishMessage(e) {
-        if (!e.data || !aiThinking) return;
-        
-        const message = e.data;
-        
-        if (message.startsWith('bestmove')) {
-            const bestMove = message.split(' ')[1];
-            
-            if (bestMove && bestMove !== '(none)') {
-                // Convert from Stockfish's move format to chess.js format
-                const from = bestMove.substring(0, 2);
-                const to = bestMove.substring(2, 4);
-                let promotion = null;
-                
-                if (bestMove.length > 4) {
-                    promotion = bestMove.substring(4, 5);
+
+        const level = Number.parseInt(aiLevel.value, 10);
+        const depthByLevel = { 1: 1, 2: 3, 3: 5, 4: 8 };
+        const depth = depthByLevel[level] || 3;
+
+        try {
+            stockfish.postMessage(`position fen ${searchFen}`);
+            stockfish.postMessage(`go depth ${depth}`);
+
+            searchTimeout = setTimeout(() => {
+                if (!aiThinking || searchGeneration !== gameGeneration) return;
+                aiThinking = false;
+                ignoreNextBestMove = true;
+                aiStatus.textContent = 'AI TIMED OUT';
+                try {
+                    stockfish.postMessage('stop');
+                } catch (error) {
+                    handleStockfishError(error);
                 }
-                
-                const move = {
-                    from: from,
-                    to: to,
-                    promotion: promotion
-                };
-                
-                // Add slight delay for more natural feel
-                setTimeout(() => {
-                    tryMove(move);
-                    aiThinking = false;
-                }, 500);
-            }
+            }, 20000);
+        } catch (error) {
+            engineBusy = false;
+            aiThinking = false;
+            handleStockfishError(error);
         }
+    }
+
+    function handleStockfishError(error) {
+        console.error('Stockfish engine error:', error);
+        engineFailed = true;
+        engineReady = false;
+        engineBusy = false;
+        aiThinking = false;
+        pendingAiMove = false;
+        if (engineReadyTimeout) clearTimeout(engineReadyTimeout);
+        if (searchTimeout) clearTimeout(searchTimeout);
+        aiStatus.textContent = 'AI UNAVAILABLE';
+    }
+
+    // Handle UCI lifecycle messages and completed engine searches.
+    function handleStockfishMessage(e) {
+        const message = String(e.data || '').trim();
+        if (!message) return;
+
+        if (message === 'uciok') {
+            stockfish.postMessage('isready');
+            return;
+        }
+
+        if (message === 'readyok') {
+            engineReady = true;
+            engineFailed = false;
+            if (engineReadyTimeout) clearTimeout(engineReadyTimeout);
+            aiStatus.textContent = game.turn() === 'b' ? 'READY' : 'AWAITING';
+            if (pendingAiMove && game.turn() === 'b' && !game.game_over()) {
+                makeAIMove();
+            }
+            return;
+        }
+
+        if (!message.startsWith('bestmove')) return;
+
+        if (searchTimeout) {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+        }
+
+        // A stop command completes the old search with a bestmove response.
+        // Consume that response before allowing a newer search to start.
+        if (ignoreNextBestMove) {
+            ignoreNextBestMove = false;
+            engineBusy = false;
+            if (pendingAiMove && game.turn() === 'b' && !game.game_over()) {
+                makeAIMove();
+            }
+            return;
+        }
+
+        if (!aiThinking || !searchFen) {
+            engineBusy = false;
+            return;
+        }
+
+        const completedFen = searchFen;
+        const completedGeneration = searchGeneration;
+        const bestMove = message.split(/\s+/)[1];
+        aiThinking = false;
+        engineBusy = false;
+        searchFen = null;
+
+        if (completedGeneration !== gameGeneration || completedFen !== game.fen()) {
+            return;
+        }
+
+        if (!bestMove || bestMove === '(none)') {
+            updateGameStatus();
+            return;
+        }
+
+        const move = {
+            from: bestMove.substring(0, 2),
+            to: bestMove.substring(2, 4)
+        };
+        if (bestMove.length > 4) {
+            move.promotion = bestMove.substring(4, 5);
+        }
+
+        // A short presentation delay is fine, but never apply a stale result.
+        setTimeout(() => {
+            if (completedGeneration !== gameGeneration || completedFen !== game.fen() || game.game_over()) {
+                return;
+            }
+            tryMove(move);
+        }, 250);
     }
     
     // Show promotion modal
@@ -709,11 +824,29 @@ function initGame() {
     
     // Start a new game
     function newGame() {
+        gameGeneration += 1;
+        pendingAiMove = false;
+        promotionMove = null;
+
+        if (searchTimeout) {
+            clearTimeout(searchTimeout);
+            searchTimeout = null;
+        }
+
+        if (aiThinking && engineBusy && stockfish) {
+            // Keep the worker occupied until its stopped search reports bestmove.
+            ignoreNextBestMove = true;
+            try {
+                stockfish.postMessage('stop');
+            } catch (error) {
+                handleStockfishError(error);
+            }
+        }
+
         game.reset();
         moveHistory = [];
         selectedSquare = null;
         aiThinking = false;
-        promotionMove = null;
         
         updateBoard();
         updateMoveHistory();
@@ -779,7 +912,11 @@ function initGame() {
             animationSpeed: parseInt(animationSpeed.value)
         };
         
-        localStorage.setItem('blueBlazeChessSettings', JSON.stringify(settings));
+        try {
+            localStorage.setItem('blueBlazeChessSettings', JSON.stringify(settings));
+        } catch (error) {
+            console.warn('Settings could not be saved in this browser.', error);
+        }
         updateAudioVolumes();
         hideSettings();
     }
