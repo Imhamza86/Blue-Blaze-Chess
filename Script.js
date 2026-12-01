@@ -45,6 +45,8 @@ function initGame() {
     const newGameBtn = document.getElementById('newGameBtn');
     const undoBtn = document.getElementById('undoBtn');
     const settingsBtn = document.getElementById('settingsBtn');
+    const exportPgnBtn = document.getElementById('exportPgnBtn');
+    const actionFeedback = document.getElementById('actionFeedback');
     const aiLevel = document.getElementById('aiLevel');
     const promotionModal = document.getElementById('promotionModal');
     const promotionOptions = document.querySelectorAll('.promotion-option');
@@ -910,6 +912,36 @@ function initGame() {
         updateMoveHistory();
     }
     
+    // Export the current game in portable PGN notation.
+    async function exportGamePgn() {
+        const pgn = game.pgn({ max_width: 80, newline: '\\n' });
+        if (!pgn.trim()) {
+            actionFeedback.textContent = 'Play at least one move before exporting a game.';
+            return;
+        }
+
+        try {
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(pgn);
+            } else {
+                const temporaryField = document.createElement('textarea');
+                temporaryField.value = pgn;
+                temporaryField.setAttribute('readonly', '');
+                temporaryField.style.position = 'fixed';
+                temporaryField.style.opacity = '0';
+                document.body.appendChild(temporaryField);
+                temporaryField.select();
+                const copied = document.execCommand('copy');
+                temporaryField.remove();
+                if (!copied) throw new Error('Clipboard copy was not accepted.');
+            }
+            actionFeedback.textContent = 'PGN copied. You can paste it into a chess analysis tool.';
+        } catch (error) {
+            console.warn('PGN export failed:', error);
+            actionFeedback.textContent = 'Could not copy automatically. Try again in a secure browser tab.';
+        }
+    }
+
     // Show settings modal
     function showSettings() {
         soundVolume.value = settings.soundVolume;
@@ -951,7 +983,8 @@ function initGame() {
     newGameBtn.addEventListener('click', newGame);
     undoBtn.addEventListener('click', undoMove);
     settingsBtn.addEventListener('click', showSettings);
-    
+    exportPgnBtn.addEventListener('click', exportGamePgn);
+
     playAgainBtn.addEventListener('click', () => {
         gameOverModal.style.opacity = '0';
         setTimeout(() => {
