@@ -1,0 +1,94 @@
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const chessSource = fs.readFileSync(require.resolve('chess.js'), 'utf8');
+
+async function preparePage(page) {
+  await page.route('https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.js', route =>
+    route.fulfill({ status: 200, contentType: 'application/javascript', body: chessSource })
+  );
+  await page.addInitScript(() => {
+    class DeterministicChessWorker {
+      constructor() { this.listeners = {}; }
+      addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
+      emit(type, data) { (this.listeners[type] || []).forEach(callback => callback({ data })); }
+      postMessage(command) {
+        if (command === 'uci') setTimeout(() => this.emit('message', 'uciok'), 0);
+        if (command === 'isready') setTimeout(() => this.emit('message', 'readyok'), 0);
+        if (command.startsWith('go depth')) setTimeout(() => this.emit('message', 'bestmove e7e5'), 80);
+        if (command === 'stop') setTimeout(() => this.emit('message', 'bestmove 0000'), 0);
+      }
+      terminate() {}
+    }
+    window.Worker = DeterministicChessWorker;
+    HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+    HTMLMediaElement.prototype.pause = function () {};
+  });
+  await page.goto('/');
+  await expect(page.locator('#chessBoard .square')).toHaveCount(64);
+  await expect(page.locator('#chessBoard .piece')).toHaveCount(32);
+}
+
+test('loads a complete chessboard and initial position', async ({ page }) => {
+  await preparePage(page);
+  await expect(page.locator('#playerStatus')).toContainText('YOUR TURN');
+  await expect(page.locator('[data-square="e2"] .piece')).toHaveAttribute('data-piece', 'wp');
+  await expect(page.locator('[data-square="e7"] .piece')).toHaveAttribute('data-piece', 'bp');
+});
+
+test('plays a move, receives an AI reply, reviews history and returns live', async ({ page }) => {
+  await preparePage(page);
+  await page.locator('[data-square="e2"]').click();
+  await page.locator('[data-square="e4"]').click();
+  await expect(page.locator('[data-square="e4"] .piece')).toHaveAttribute('data-piece', 'wp');
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveAttribute('data-piece', 'bp');
+  await expect(page.getByRole('button', { name: 'Review move 1: e4' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review move 2: e5' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Review move 1: e4' }).click();
+  await expect(page.locator('#moveHistoryHint')).toContainText('after 1 move');
+  await expect(page.locator('[data-square="e7"] .piece')).toHaveAttribute('data-piece', 'bp');
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveCount(0);
+
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveAttribute('data-piece', 'bp');
+  await page.getByRole('button', { name: 'LIVE POSITION' }).click();
+  await expect(page.locator('#livePositionBtn')).toBeHidden();
+  await expect(page.locator('#playerStatus')).toContainText('YOUR TURN');
+});
+
+test('undo restores the initial position after the AI reply', async ({ page }) => {
+  await preparePage(page);
+  await page.locator('[data-square="e2"]').click();
+  await page.locator('[data-square="e4"]').click();
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveAttribute('data-piece', 'bp');
+  await page.getByRole('button', { name: 'UNDO MOVE' }).click();
+  await expect(page.locator('[data-square="e2"] .piece')).toHaveAttribute('data-piece', 'wp');
+  await expect(page.locator('[data-square="e4"] .piece')).toHaveCount(0);
+  await expect(page.locator('#moveList .move-item')).toHaveCount(0);
+});
+
+test('new game resets board and move-review state', async ({ page }) => {
+  await preparePage(page);
+  await page.locator('[data-square="e2"]').click();
+  await page.locator('[data-square="e4"]').click();
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveAttribute('data-piece', 'bp');
+  await page.getByRole('button', { name: 'NEW GAME' }).click();
+  await expect(page.locator('#chessBoard .piece')).toHaveCount(32);
+  await expect(page.locator('#livePositionBtn')).toBeHidden();
+  await expect(page.locator('#moveList .move-item')).toHaveCount(0);
+});
+
+test('mobile board fits the viewport without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await preparePage(page);
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+    board: document.querySelector('#chessBoard').getBoundingClientRect().width
+  }));
+  expect(dimensions.scroll).toBeLessThanOrEqual(dimensions.viewport);
+  expect(dimensions.board).toBeGreaterThan(300);
+  expect(dimensions.board).toBeLessThanOrEqual(dimensions.viewport);
+});
