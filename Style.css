@@ -1165,3 +1165,81 @@ body {
         font-size: 0.68rem;
     }
 }
+
+
+/* Release 0.4 — interactive move review */
+.move-history-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.move-history-heading h3 {
+    margin: 0;
+}
+
+.live-position-button {
+    border: 1px solid rgba(141, 183, 255, 0.38);
+    border-radius: 7px;
+    padding: 7px 9px;
+    background: rgba(141, 183, 255, 0.12);
+    color: #dce8ff;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.045em;
+    cursor: pointer;
+}
+
+.live-position-button:hover {
+    background: rgba(141, 183, 255, 0.22);
+}
+
+.live-position-button[hidden] {
+    display: none;
+}
+
+.move-history-hint {
+    margin-top: 10px;
+    color: #8495b2;
+    font-size: 0.65rem;
+    line-height: 1.4;
+}
+
+.move-review-button {
+    min-width: 0;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 5px 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.move-review-button:hover,
+.move-review-button.is-active {
+    border-color: rgba(141, 183, 255, 0.42);
+    background: rgba(141, 183, 255, 0.16);
+    color: #fff;
+}
+
+.move-review-button:focus-visible,
+.live-position-button:focus-visible {
+    outline: 2px solid #a8caff;
+    outline-offset: 2px;
+}
+
+.square {
+    touch-action: manipulation;
+}
+
+@media (max-width: 640px) {
+    .move-history-heading {
+        margin-bottom: 9px;
+    }
+    .move-history-hint {
+        margin-top: 7px;
+    }
+}
