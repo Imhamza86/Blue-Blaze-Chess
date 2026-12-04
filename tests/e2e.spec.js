@@ -4,29 +4,36 @@ const path = require('node:path');
 
 const chessSource = fs.readFileSync(require.resolve('chess.js'), 'utf8');
 
-async function preparePage(page) {
+async function preparePage(page, options = {}) {
   page.on('pageerror', error => console.log('BROWSER_PAGE_ERROR:', error.message));
   page.on('console', message => { if (message.type() === 'error') console.log('BROWSER_CONSOLE_ERROR:', message.text()); });
   await page.route('**/chess.js*', route =>
     route.fulfill({ status: 200, contentType: 'application/javascript', body: chessSource })
   );
-  await page.addInitScript(() => {
-    class DeterministicChessWorker {
-      constructor() { this.listeners = {}; }
-      addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
-      emit(type, data) { (this.listeners[type] || []).forEach(callback => callback({ data })); }
-      postMessage(command) {
-        if (command === 'uci') setTimeout(() => this.emit('message', 'uciok'), 0);
-        if (command === 'isready') setTimeout(() => this.emit('message', 'readyok'), 0);
-        if (command.startsWith('go depth')) setTimeout(() => this.emit('message', 'bestmove e7e5'), 80);
-        if (command === 'stop') setTimeout(() => this.emit('message', 'bestmove 0000'), 0);
+  if (options.mockWorker !== false) {
+    await page.addInitScript(() => {
+      class DeterministicChessWorker {
+        constructor() { this.listeners = {}; }
+        addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); }
+        emit(type, data) { (this.listeners[type] || []).forEach(callback => callback({ data })); }
+        postMessage(command) {
+          if (command === 'uci') setTimeout(() => this.emit('message', 'uciok'), 0);
+          if (command === 'isready') setTimeout(() => this.emit('message', 'readyok'), 0);
+          if (command.startsWith('go depth')) setTimeout(() => this.emit('message', 'bestmove e7e5'), 80);
+          if (command === 'stop') setTimeout(() => this.emit('message', 'bestmove 0000'), 0);
+        }
+        terminate() {}
       }
-      terminate() {}
-    }
-    window.Worker = DeterministicChessWorker;
-    HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
-    HTMLMediaElement.prototype.pause = function () {};
-  });
+      window.Worker = DeterministicChessWorker;
+      HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+      HTMLMediaElement.prototype.pause = function () {};
+    });
+  } else {
+    await page.addInitScript(() => {
+      HTMLMediaElement.prototype.play = function () { return Promise.resolve(); };
+      HTMLMediaElement.prototype.pause = function () {};
+    });
+  }
   await page.goto('/');
   await expect.poll(() => page.evaluate(() => typeof window.Chess)).toBe('function');
   await expect(page.locator('#chessBoard .square')).toHaveCount(64, { timeout: 15000 });
@@ -110,4 +117,17 @@ test('copies a portable PGN after a completed turn', async ({ page }) => {
   await expect(page.locator('#actionFeedback')).toContainText('PGN copied');
   const pgn = await page.evaluate(() => navigator.clipboard.readText());
   expect(pgn).toContain('1. e4 e5');
+});
+
+
+test('real Stockfish worker initializes and answers a legal move', async ({ page }, testInfo) => {
+  test.setTimeout(60000);
+  test.skip(testInfo.project.name === 'mobile-chromium', 'Real engine smoke test runs once on desktop Chromium.');
+  await preparePage(page, { mockWorker: false });
+  await expect(page.locator('#aiStatus')).toContainText('AWAITING', { timeout: 30000 });
+  await page.locator('[data-square="e2"]').click();
+  await page.locator('[data-square="e4"]').click();
+  await expect(page.locator('#aiStatus')).toContainText('AWAITING', { timeout: 45000 });
+  await expect(page.locator('[data-square="e5"] .piece')).toHaveCount(1);
+  await expect(page.locator('#moveList .move-item')).toHaveCount(1);
 });
